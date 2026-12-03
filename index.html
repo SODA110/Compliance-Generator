@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1f4e79">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Weekly Compliance Report Generator</title>
+<!-- Libraries: all from cdnjs.cloudflare.com (allowed by the artifact sandbox) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#fff; --ink:#1f2933; --muted:#6b7580; --line:#e1e4e8; --accent:#1f4e79;
+    --red:#C0392B; --yellow:#D4A017; --green:#2E8B57; --blue:#2F6DB5; --gray:#7F8C8D;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:24px 16px 56px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+  #drop{border:2px dashed #b9c0c8;border-radius:12px;padding:28px 16px;text-align:center;background:#fafbfc;transition:.15s}
+  #drop.over{border-color:var(--accent);background:#eef4fa}
+  #drop p{margin:6px 0}
+  .btn{appearance:none;border:1px solid var(--accent);background:var(--accent);color:#fff;border-radius:8px;padding:8px 14px;font:inherit;font-weight:600;cursor:pointer}
+  .btn:hover{filter:brightness(1.1)}
+  .btn.sec{background:#fff;color:var(--accent)}
+  .btn.sm{padding:4px 10px;font-size:13px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .field{display:flex;flex-direction:column;gap:4px;flex:1 1 200px}
+  .field label{font-size:12px;color:var(--muted);font-weight:600}
+  input[type=text],input[type=date]{padding:8px 10px;border:1px solid #c9ced4;border-radius:8px;font:inherit;width:100%}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .warn{background:#fff7e0;border:1px solid #f0d98a;color:#6b5200;border-radius:8px;padding:8px 10px;margin-top:10px;font-size:13px}
+  .err{background:#fdecea;border:1px solid #f1b5ae;color:#8a1f13;border-radius:8px;padding:10px 12px;margin-bottom:16px}
+  .chip{display:inline-block;min-width:26px;text-align:center;padding:1px 8px;border-radius:999px;color:#fff;font-size:12.5px;font-weight:700}
+  .chip.red{background:var(--red)} .chip.yellow{background:var(--yellow)} .chip.green{background:var(--green)}
+  .chip.blue{background:var(--blue)} .chip.gray{background:var(--gray)}
+  .chip.zero{opacity:.28}
+  .stats{display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+  .stats b{font-size:18px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:center}
+  th:nth-child(2),td:nth-child(2){text-align:left}
+  th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .tblwrap{overflow-x:auto}
+  .bar{height:10px;background:#e5e8ec;border-radius:999px;overflow:hidden;margin-top:10px}
+  .bar>i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+  details summary{cursor:pointer;font-weight:600}
+  details ul{margin:8px 0 0;padding-left:18px;font-size:13px;max-height:200px;overflow:auto}
+  #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2933;color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:.2s}
+  #toast.show{opacity:1}
+  .test li{list-style:none} .test .ok::before{content:"✔ ";color:var(--green)} .test .bad::before{content:"✘ ";color:var(--red)}
+  .hidden{display:none!important}
+  @media (max-width:560px){ th:nth-child(n+8),td:nth-child(n+8){display:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Weekly Compliance Report Generator</h1>
+  <p class="sub">Upload the weekly compliance sheet and get one PDF per department.</p>
+
+  <div id="errBox" class="err hidden"></div>
+
+  <!-- 1. Upload -->
+  <div class="card">
+    <h2>1 · Upload file</h2>
+    <div id="drop">
+      <p><b>Drag &amp; drop</b> your .xlsx, .xls or .csv file here</p>
+      <p>or</p>
+      <button class="btn" id="chooseBtn" type="button">Choose file</button>
+      <input id="fileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden">
+      <p class="note" id="fileName"></p>
+    </div>
+    <p class="note">🔒 Your file is processed locally in the browser and never uploaded.</p>
+  </div>
+
+  <!-- 2. Settings -->
+  <div class="card">
+    <h2>2 · Report settings</h2>
+    <div class="row">
+      <div class="field"><label for="company">Company line</label><input type="text" id="company" value="Jindal Steel Limited"></div>
+      <div class="field"><label for="plant">Plant</label><input type="text" id="plant" value="Angul"></div>
+      <div class="field"><label for="prefixes">Company prefixes to remove from department names</label><input type="text" id="prefixes" value="JCIPL, ARKA"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <div class="field"><label for="fromDate">Week from</label><input type="date" id="fromDate"></div>
+      <div class="field"><label for="toDate">Week to</label><input type="date" id="toDate"></div>
+    </div>
+    <div id="dateWarn" class="warn hidden"></div>
+    <p class="note">Dates are read from the file's "Date" column and can be changed here.</p>
+  </div>
+
+  <!-- 3. Summary + departments -->
+  <div id="results" class="hidden">
+    <div class="card">
+      <h2>3 · File summary</h2>
+      <div class="stats" id="summary"></div>
+    </div>
+
+    <div class="card hidden" id="reconCard">
+      <h2>Check against the file's own totals</h2>
+      <ul class="test" id="reconList" style="padding:0;margin:0"></ul>
+    </div>
+
+    <div class="card hidden" id="sugCard">
+      <h2>Possible duplicate departments</h2>
+      <p class="note" style="margin-top:0">These names look like the same department written differently. Merge them if so, so nobody is left out of a report.</p>
+      <div id="sugList"></div>
+    </div>
+
+    <div class="card">
+      <h2>4 · Departments</h2>
+      <div class="row" style="align-items:center;margin-bottom:10px">
+        <label style="display:flex;gap:6px;align-items:center;flex:0 0 auto"><input type="checkbox" id="selAll" checked> Select all</label>
+        <span style="flex:1"></span>
+        <button class="btn" id="zipBtn" type="button">Download ZIP of selected departments</button>
+      </div>
+      <div class="bar hidden" id="barWrap"><i id="bar"></i></div>
+      <p class="note hidden" id="barText"></p>
+      <div class="tblwrap">
+        <table>
+          <thead><tr><th></th><th>Department</th><th>Red</th><th>Yellow</th><th>Green</th><th>Blue</th><th>Gray</th><th>Total</th><th></th></tr></thead>
+          <tbody id="deptBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card hidden" id="warnCard">
+      <details>
+        <summary id="warnSummary">Warnings</summary>
+        <ul id="warnList"></ul>
+      </details>
+    </div>
+  </div>
+
+  <!-- Self test -->
+  <div class="card">
+    <h2>Try it without a file</h2>
+    <button class="btn sec sm" id="sampleBtn" type="button">Load sample data</button>
+    <button class="btn sec sm" id="testBtn" type="button">Run self-test</button>
+    <ul class="test" id="testOut" style="padding:0;margin:12px 0 0"></ul>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+/* =====================================================================
+   PURE LOGIC  (no DOM here, so it can be tested on its own)
+   ===================================================================== */
+/* BEGIN_PURE */
+
+// ZONES: Array of Objects. An Array keeps the display ORDER (Red -> Gray); each Object holds
+// that zone's colour, light tint and section-title text. One place to change colours/titles.
+const ZONES = [
+  { key:'red',    label:'Red',    color:'#C0392B', tint:'#FBECEA', title:n=>`RED ZONE - Compliance < 50% (${n})` },
+  { key:'yellow', label:'Yellow', color:'#D4A017', tint:'#FDF6E0', title:n=>`YELLOW ZONE - 50% <= Compliance < 75% (${n})` },
+  { key:'green',  label:'Green',  color:'#2E8B57', tint:'#E9F5EE', title:n=>`GREEN ZONE - Compliance >= 75% (${n})` },
+  { key:'blue',   label:'Blue',   color:'#2F6DB5', tint:'#E8F0FA', title:n=>`BLUE ZONE - On Leave (${n})` },
+  { key:'gray',   label:'Gray',   color:'#7F8C8D', tint:'#F0F1F2', title:n=>`GRAY ZONE - Not Registered (${n})` }
+];
+
+// MONTHS: Array used for "Nov" -> 10 (indexOf) and for 10 -> "Nov" (index lookup).
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+// COLUMN_ALIASES: Object used as a dictionary: normalised header text -> our internal field name.
+// Normalising (lowercase, letters+digits only) makes "S No", "s_no" and "SNo" all match.
+const COLUMN_ALIASES = {
+  sno:'sno', date:'date', company:'company', location:'location',
+  departments:'dept', department:'dept', dept:'dept', employee:'name', employeename:'name', emailid:'email',
+  reportingmanager:'manager', phone:'phone', wbs:'wbs', jobcard:'job',
+  timeblocking:'time', zone:'zone', compliance:'comp'
+};
+const REQUIRED_FIELDS = ['name','dept','comp'];
+
+/** Lowercase and keep only letters/digits. Used for matching headers and grouping departments. */
+function normKey(s){ return String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g,''); }
+
+/** Round to 2 decimals (the +1e-9 stops 33.335 style float glitches). */
+function round2(n){ return Math.round((n + 1e-9) * 100) / 100; }
+
+/**
+ * Turn any percent-looking cell into a number 0-100.
+ * Handles "77%", "33.33%", 77, 0.77 (a fraction, as Excel stores a %-formatted cell) and blanks.
+ * Rule: a value in (0, 1] is treated as a fraction and multiplied by 100.
+ */
+function parsePercent(v){
+  if (v === null || v === undefined || v === '') return 0;
+  let n;
+  if (typeof v === 'number') n = v;
+  else {
+    const m = String(v).replace(/,/g,'').match(/-?\d+(\.\d+)?/);   // regex: first number in the text
+    if (!m) return 0;
+    n = parseFloat(m[0]);
+    if (String(v).includes('%')) return round2(n);                 // explicit "%": already 0-100
+  }
+  if (n > 0 && n <= 1) n = n * 100;
+  return round2(n);
+}
+
+/** 33.3333 -> "33.33%", 100 -> "100%" (trailing zeros dropped by the unary +). */
+function fmtPct(n){ return `${+Number(n).toFixed(2)}%`; }
+
+const pad2 = n => String(n).padStart(2,'0');
+
+/** "22-Nov-2026 - 28-Nov-2026" -> {start: Date, end: Date} or null. Dates are set at noon local time to avoid timezone day-shifts. */
+function parseDateRange(text){
+  const m = String(text ?? '').match(/(\d{1,2})[-\s]([A-Za-z]{3})[a-z]*[-\s](\d{4})\s*(?:-|to|–)\s*(\d{1,2})[-\s]([A-Za-z]{3})[a-z]*[-\s](\d{4})/);
+  if (!m) return null;
+  const mk = (d, mon, y) => {
+    const mi = MONTHS.indexOf(mon.charAt(0).toUpperCase() + mon.slice(1).toLowerCase());
+    return mi < 0 ? null : new Date(+y, mi, +d, 12);
+  };
+  const start = mk(m[1], m[2], m[3]), end = mk(m[4], m[5], m[6]);
+  return start && end ? { start, end } : null;
+}
+
+/** Date -> "22-Nov-2026" */
+function fmtDate(d){ return `${pad2(d.getDate())}-${MONTHS[d.getMonth()]}-${d.getFullYear()}`; }
+/** Date -> "2026-11-22" (value format of <input type=date>) */
+function toISO(d){ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+/** "2026-11-22" -> Date at noon local, or null */
+function fromISO(s){ const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s||''); return m ? new Date(+m[1], +m[2]-1, +m[3], 12) : null; }
+
+/** Short label for headers: "22-28 Nov 2026", or "29 Nov - 05 Dec 2026" when the week crosses a month. */
+function rangeShort(a, b){
+  if (a.getMonth()===b.getMonth() && a.getFullYear()===b.getFullYear())
+    return `${pad2(a.getDate())}-${pad2(b.getDate())} ${MONTHS[a.getMonth()]} ${a.getFullYear()}`;
+  const left = `${pad2(a.getDate())} ${MONTHS[a.getMonth()]}` + (a.getFullYear()!==b.getFullYear() ? ` ${a.getFullYear()}` : '');
+  return `${left} - ${pad2(b.getDate())} ${MONTHS[b.getMonth()]} ${b.getFullYear()}`;
+}
+/** Compact label for file names: "22-28Nov2026". */
+function rangeCompact(a, b){
+  if (a.getMonth()===b.getMonth() && a.getFullYear()===b.getFullYear())
+    return `${pad2(a.getDate())}-${pad2(b.getDate())}${MONTHS[a.getMonth()]}${a.getFullYear()}`;
+  return `${pad2(a.getDate())}${MONTHS[a.getMonth()]}-${pad2(b.getDate())}${MONTHS[b.getMonth()]}${b.getFullYear()}`;
+}
+
+/** Remove characters that are illegal in file names, and tidy spaces. */
+function safeName(s){ return String(s).replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,'_').replace(/^_+|_+$/g,'') || 'Department'; }
+
+/** Title-case a department name; keeps short ALL-CAPS words (HR, QC) and small words (of, and, &) tidy. */
+function titleCase(s){
+  const small = new Set(['and','of','the','for','in','&']);
+  return s.split(' ').map((w,i)=>{
+    if (/^[A-Z&]{2,3}$/.test(w) && /[A-Z]/.test(w)) return w;        // keep HR, QC, IT
+    const lw = w.toLowerCase();
+    if (i>0 && small.has(lw)) return lw;
+    return lw.charAt(0).toUpperCase() + lw.slice(1);
+  }).join(' ');
+}
+
+/** Escape text so it can sit inside a RegExp. */
+function escRe(t){ return String(t).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+
+/**
+ * "JCIPL_Mechanical_Angul" -> "Mechanical".  "ARKA_2400 TPD Oxygen Plant Project_Angul" -> "2400 TPD Oxygen Plant Project".
+ * prefixes: company words removed from the START (JCIPL, ARKA, the row's own Company cell ...).
+ * suffixes: place words removed from the END (Angul, the row's own Location cell ...).
+ * Also removes a trailing "(Arka)" / "[Arka]" tag. Loops a few times so "ARKA_JCIPL_X" is fully cleaned.
+ */
+function cleanDeptName(raw, prefixes = ['JCIPL','ARKA'], suffixes = ['Angul']){
+  let s = String(raw ?? '').trim();
+  const pf = prefixes.map(x => String(x ?? '').trim()).filter(Boolean).map(escRe);   // Array.map + filter: tidy the word lists
+  const sf = suffixes.map(x => String(x ?? '').trim()).filter(Boolean).map(escRe);
+  for (let pass = 0; pass < 4; pass++) {
+    const before = s;
+    for (const p of pf) s = s.replace(new RegExp(`^${p}(?:[_\\s-]+|$)`, 'i'), '');          // leading "ARKA_" / "ARKA - "
+    for (const p of sf) s = s.replace(new RegExp(`(?:^|[_\\s-]+)${p}$`, 'i'), '');          // trailing "_Angul"
+    for (const p of [...pf, ...sf]) s = s.replace(new RegExp(`\\s*[(\\[]\\s*${p}\\s*[)\\]]$`, 'i'), '');   // trailing "(Arka)"
+    s = s.trim();
+    if (s === before) break;
+  }
+  s = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  return s ? titleCase(s) : '';
+}
+
+/** Does this phone cell mean "no phone / not registered"? (empty, 0, 0000000000) */
+function isZeroPhone(p){ const d = String(p ?? '').replace(/\D/g,''); return d === '' || /^0+$/.test(d); }
+
+/**
+ * Decide the zone of one row. The file's Zone column wins when it holds a valid value;
+ * otherwise the zone is computed from phone + percentages.
+ */
+function resolveZone(zoneText, phone, pcts, comp){
+  const z = normKey(zoneText);
+  if (z === 'red' || z === 'yellow' || z === 'green' || z === 'blue') return z;
+  if (z === 'gray' || z === 'grey') return 'gray';
+  if (z.includes('leave')) return 'blue';
+  const allZero = pcts.every(p => p === 0);
+  if (isZeroPhone(phone) && allZero) return 'gray';                      // not registered
+  if (comp < 50) return 'red';
+  if (comp < 75) return 'yellow';
+  return 'green';
+}
+
+/** Scan the first 10 rows for the header row (needs "Employee" and "Departments"). */
+function findHeaderRow(aoa){
+  for (let i = 0; i < Math.min(10, aoa.length); i++) {
+    const keys = (aoa[i] || []).map(normKey);
+    if (keys.includes('employee') && (keys.includes('departments') || keys.includes('department'))) return i;
+  }
+  return -1;
+}
+
+/** Header row -> {fieldName: columnIndex}. */
+function mapColumns(headerRow){
+  const idx = {};
+  headerRow.forEach((h, i) => {
+    const f = COLUMN_ALIASES[normKey(h)];
+    if (f && idx[f] === undefined) idx[f] = i;                           // first match wins
+  });
+  return idx;
+}
+
+/**
+ * Turn the sheet (Array of Arrays) into clean row objects.
+ * Returns {rows, warnings, headerIdx, range}. Throws Error for unusable files.
+ */
+function parseSheet(aoa){
+  if (!aoa || !aoa.length) throw new Error('The file is empty.');
+  const headerIdx = findHeaderRow(aoa);
+  if (headerIdx < 0) throw new Error('Could not find the header row. The first 10 rows must contain "Employee" and "Departments" columns.');
+  const col = mapColumns(aoa[headerIdx]);
+  const missing = REQUIRED_FIELDS.filter(f => col[f] === undefined);
+  if (missing.length) {
+    const nice = { name:'Employee', dept:'Departments', comp:'Compliance' };
+    throw new Error('Missing required column(s): ' + missing.map(m => nice[m]).join(', '));
+  }
+  const get = (row, f) => (col[f] === undefined ? '' : row[col[f]]);
+
+  const rows = [], warnings = [];
+  const dateCount = new Map();                                           // Map<dateText, count> to find the most common week
+  for (let i = headerIdx + 1; i < aoa.length; i++) {
+    const r = aoa[i] || [];
+    if (r.every(c => String(c ?? '').trim() === '')) continue;           // skip fully empty rows
+    try {
+      const name = String(get(r,'name') ?? '').trim();
+      // never drop a row: a missing name is shown as a placeholder and listed in Warnings
+      const nm = name || `(Name missing - row ${i+1})`;
+      if (!name) warnings.push({ row:i+1, reason:'Employee name is blank - kept in the report as a placeholder' });
+      const wbs = parsePercent(get(r,'wbs')), job = parsePercent(get(r,'job')),
+            time = parsePercent(get(r,'time')), comp = parsePercent(get(r,'comp'));
+      const zone = resolveZone(get(r,'zone'), get(r,'phone'), [wbs,job,time,comp], comp);
+      const dateText = String(get(r,'date') ?? '').trim();
+      if (dateText) dateCount.set(dateText, (dateCount.get(dateText) || 0) + 1);
+      rows.push({ rowNo:i+1, name:nm, deptRaw:String(get(r,'dept') ?? ''), company:String(get(r,'company') ?? '').trim(), location:String(get(r,'location') ?? '').trim(), wbs, job, time, comp, zone });
+    } catch (e) {
+      warnings.push({ row:i+1, reason:'Unreadable row: ' + e.message });
+    }
+  }
+  if (!rows.length) throw new Error('No employee rows were found under the header.');
+
+  let best = null, bestN = 0;                                            // most common date range
+  for (const [t, n] of dateCount) if (n > bestN) { best = t; bestN = n; }
+  // informational: same employee twice in the same department (both are kept)
+  const seen = new Map();
+  for (const r of rows) { const k = normKey(r.name) + '|' + normKey(r.deptRaw); if (seen.has(k)) warnings.push({ row:r.rowNo, reason:`Possible duplicate of row ${seen.get(k)} (${r.name}) - both kept` }); else seen.set(k, r.rowNo); }
+  return { rows, warnings, headerIdx, range: best ? parseDateRange(best) : null, summary: parseSummary(aoa.slice(0, headerIdx)) };
+}
+
+/**
+ * Read the "Total: 42  Red: 15 ..." summary line that sits above the header (if any).
+ * Returns {total, red, yellow, green, blue, gray} (only the keys found) or null.
+ */
+function parseSummary(topRows){
+  const text = topRows.flat().join(' ');
+  const out = {}; let found = false;
+  const re = /(total|red|yellow|green|blue|gr[ae]y)\s*:?\s*(\d+)/gi;
+  let m;
+  while ((m = re.exec(text))) {
+    const k = m[1].toLowerCase().replace('grey','gray');
+    if (out[k] === undefined) { out[k] = +m[2]; found = true; }
+  }
+  return found ? out : null;
+}
+
+/** Compare the file's own summary line with what we counted. Returns an Array of {ok, text}. */
+function reconcile(rows, summary){
+  if (!summary) return [];
+  const mine = { total:rows.length, red:0, yellow:0, green:0, blue:0, gray:0 };
+  rows.forEach(r => mine[r.zone]++);
+  return Object.keys(summary).map(k => ({ ok: summary[k] === mine[k], text: `${k[0].toUpperCase() + k.slice(1)}: file says ${summary[k]}, app counted ${mine[k]}` }));
+}
+
+/**
+ * Group rows by normalised department key in ONE pass.
+ * opts = {prefixes:[...], suffixes:[...]} - each row also contributes its own Company / Location cell,
+ * so "ARKA_2400 TPD Oxygen Plant Project_Angul" lands in the same group as "JCIPL_2400 TPD ..._Angul".
+ * Map<key, {key, name, rows[], counts{zone:n}}> - a Map keeps insertion order and gives O(1) lookups.
+ */
+function groupDepartments(rows, opts = {}){
+  const map = new Map();
+  for (const r of rows) {
+    const clean = cleanDeptName(r.deptRaw, [...(opts.prefixes || ['JCIPL','ARKA']), r.company], [...(opts.suffixes || ['Angul']), r.location]);
+    const name = clean || 'Unassigned / Admin';
+    const key = normKey(name);
+    if (!map.has(key)) map.set(key, { key, name, rows:[], counts:{ red:0, yellow:0, green:0, blue:0, gray:0 } });
+    const d = map.get(key);
+    d.rows.push(r);
+    d.counts[r.zone]++;
+  }
+  return sortDepts([...map.values()]);
+}
+
+function sortDepts(list){ return list.sort((a,b) => a.name.localeCompare(b.name, 'en', { sensitivity:'base' })); }
+
+/**
+ * Safety net for names we did not anticipate: if one department name CONTAINS another
+ * (e.g. "Arka 2400 Tpd Oxygen Plant Project" contains "2400 Tpd Oxygen Plant Project") they are probably the same.
+ * Returns suggestions {from, to, fromName, toName}: the longer name should merge INTO the shorter one.
+ */
+function suggestMerges(depts){
+  const out = [];
+  for (let i = 0; i < depts.length; i++) for (let j = i + 1; j < depts.length; j++) {
+    const a = depts[i], b = depts[j];
+    const [sh, lo] = a.key.length <= b.key.length ? [a, b] : [b, a];
+    if (sh.key.length >= 6 && sh.key !== 'unassignedadmin' && lo.key.includes(sh.key))
+      out.push({ from:lo.key, to:sh.key, fromName:lo.name, toName:sh.name });
+  }
+  return out;
+}
+
+/** Apply the user's merges (Map<fromKey,toKey>) to the grouped departments. */
+function applyMerges(depts, merges){
+  const byKey = new Map(depts.map(d => [d.key, d]));
+  for (const [from, to] of merges) {
+    const f = byKey.get(from), t = byKey.get(to);
+    if (!f || !t || f === t) continue;
+    t.rows.push(...f.rows);
+    for (const z of Object.keys(t.counts)) t.counts[z] += f.counts[z];
+    byKey.delete(from);
+  }
+  return sortDepts([...byKey.values()]);
+}
+
+/**
+ * Build what the PDF will show for one department:
+ * sections (one per zone) with rows sorted A-Z and S.No restarting at 1 in every zone.
+ */
+function buildDeptModel(dept){
+  const sections = ZONES.map(z => {
+    const rows = dept.rows
+      .filter(r => r.zone === z.key)
+      .sort((a,b) => a.name.localeCompare(b.name, 'en', { sensitivity:'base' }))
+      .map((r,i) => ({ sno:i+1, name:r.name, wbs:r.wbs, job:r.job, time:r.time, comp:r.comp }));
+    return { zone:z, rows };
+  });
+  return { name:dept.name, total:dept.rows.length, counts:dept.counts, sections };
+}
+
+/** Warning text about the week range (never blocks generation). */
+function weekWarning(from, to){
+  if (!from || !to) return '';
+  const msgs = [];
+  if (from.getDay() !== 1) msgs.push(`week starts on a ${['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][from.getDay()]} (expected Monday)`);
+  const days = Math.round((to - from) / 86400000) + 1;
+  if (days > 7) msgs.push(`range is ${days} days long (expected 7 or fewer)`);
+  if (to < from) msgs.push('"to" date is before "from" date');
+  return msgs.length ? 'Heads-up: ' + msgs.join('; ') + '. Dates are printed exactly as shown above.' : '';
+}
+/* END_PURE */
+
+/* =====================================================================
+   PDF DRAWING
+   ===================================================================== */
+
+/**
+ * Draw one department's PDF. Returns {doc, headerPages} - headerPages is how many pages got the running header.
+ * jsPDF = the PDF canvas; autoTable = plugin that draws tables and handles page breaks.
+ */
+function makePdf(dept, ctx){
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit:'mm', format:'a4', orientation:'portrait' });
+  const M = 14, PW = 210, PH = 297, TOP = 22;
+  const model = buildDeptModel(dept);
+  const hex = h => [parseInt(h.slice(1,3),16), parseInt(h.slice(3,5),16), parseInt(h.slice(5,7),16)];
+  const weekText = `Week: ${fmtDate(ctx.from)} to ${fmtDate(ctx.to)}`;
+
+  // ---- title block (first page) ----
+  let y = TOP;
+  doc.setTextColor(31,41,51);
+  doc.setFont('helvetica','bold'); doc.setFontSize(20); doc.text('Weekly Compliance Report', M, y);
+  y += 8;  doc.setFontSize(13);  doc.text(`${ctx.company} | ${ctx.plant}`, M, y);
+  y += 6.5; doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.text(weekText, M, y);
+  y += 6.5; doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(model.name, M, y);
+
+  // zone count line - each "Label n" drawn in its own colour, left to right
+  y += 7; doc.setFontSize(10.5);
+  let x = M;
+  for (const z of ZONES) {
+    const t = `${z.label} ${model.counts[z.key]}`;
+    doc.setTextColor(...hex(z.color)); doc.text(t, x, y);
+    x += doc.getTextWidth(t) + 6;
+  }
+  y += 6.5; doc.setTextColor(31,41,51); doc.setFont('helvetica','normal');
+  doc.text(`Total employees: ${model.total}`, M, y);
+  y += 8;
+
+  // ---- one section per zone ----
+  for (const sec of model.sections) {
+    if (!sec.rows.length) continue;
+    if (y > PH - 50) { doc.addPage(); y = TOP; }                        // avoid a title stranded at the page bottom
+    const zc = hex(sec.zone.color), tint = hex(sec.zone.tint);
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...zc);
+    doc.text(sec.zone.title(sec.rows.length), M, y);
+
+    doc.autoTable({
+      startY: y + 2,
+      margin: { left:M, right:M, top:20, bottom:14 },                    // top:20 keeps continued tables below the running header
+      theme: 'grid',
+      head: [['S.No','Employee','Dept','WBS','Job Card','Time\nBlocking','Compliance']],
+      body: sec.rows.map(r => [r.sno, r.name, model.name, fmtPct(r.wbs), fmtPct(r.job), fmtPct(r.time), Math.round(r.comp) + '%']),
+      showHead: 'everyPage',                                             // repeat header when a zone spills to the next page
+      rowPageBreak: 'avoid',                                             // never split one row across two pages
+      styles: { font:'helvetica', fontSize:9, cellPadding:1.6, textColor:[31,41,51], lineColor:[222,225,229], lineWidth:0.1, valign:'middle' },
+      headStyles: { fillColor:zc, textColor:255, fontStyle:'bold', halign:'center' },
+      alternateRowStyles: { fillColor:tint },
+      bodyStyles: { fillColor:255 },
+      columnStyles: {
+        0:{ cellWidth:11, halign:'center' }, 1:{ cellWidth:48, halign:'left' }, 2:{ cellWidth:41, halign:'left' },
+        3:{ cellWidth:16, halign:'center' }, 4:{ cellWidth:18, halign:'center' },
+        5:{ cellWidth:24, halign:'center' }, 6:{ cellWidth:24, halign:'center' }
+      },
+      didParseCell: d => {
+        if (d.section === 'head' && (d.column.index === 1 || d.column.index === 2)) d.cell.styles.halign = 'left';
+        if (d.section === 'body' && d.column.index === 6) { d.cell.styles.fontStyle = 'bold'; d.cell.styles.textColor = zc; }
+      }
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  }
+
+  // ---- running header on EVERY page (drawn last so we know the page count) ----
+  const pages = doc.getNumberOfPages();
+  let headerPages = 0;
+  for (let p = 1; p <= pages; p++) {
+    doc.setPage(p);
+    doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(110,117,128);
+    doc.text(`${ctx.company} | ${ctx.plant} | ${rangeShort(ctx.from, ctx.to)}`, M, 10);
+    doc.text(`Page ${p}`, PW - M, 10, { align:'right' });
+    doc.setDrawColor(200,204,210); doc.setLineWidth(0.2); doc.line(M, 12, PW - M, 12);
+    headerPages++;
+  }
+  return { doc, headerPages };
+}
+
+/* =====================================================================
+   APP (DOM, state, events)
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const tick = () => new Promise(r => setTimeout(r, 0));                 // lets the browser repaint between heavy steps
+
+// state: parsed rows stay in memory (Array) - PDFs are built lazily, one department at a time
+const state = { rows:[], warnings:[], depts:[], fileName:'', loaded:false, merges:new Map(), summary:null };
+
+// downloads capability: the artifact sandbox blocks normal downloads, so we ask the platform to save the file.
+// We resolve it at CLICK time (not once at load) so a slow or late grant still works.
+async function getDownloads(){
+  try { if (window.claude && window.claude.use) return await window.claude.use('downloads'); } catch (e) {}
+  return null;
+}
+
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 4500); }
+function showError(msg){ const b = $('errBox'); if (!msg) { b.classList.add('hidden'); return; } b.textContent = msg; b.classList.remove('hidden'); }
+
+/** Save a Blob: platform download capability first; a plain <a download> only when the page is opened outside Claude. */
+async function saveFile(name, blob){
+  const inClaude = !!(window.claude && window.claude.use);
+  const dl = await getDownloads();
+  if (dl) {
+    try { await dl.save({ filename:name, data:blob }); toast('Saved ' + name); }
+    catch (e) {
+      const code = e && e.code;
+      if (code === 'declined') toast('Download cancelled');
+      else if (code === 'host_unavailable') showError('This app cannot save files. Open the artifact in a web browser or on a computer to download.');
+      else showError('Could not save ' + name + ' (' + (code || 'error') + '): ' + ((e && e.message) || ''));
+    }
+    return;
+  }
+  if (inClaude) { showError('File downloads are not available in this view. Reload the artifact, or open it in a web browser on claude.ai.'); return; }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function libsReady(){ return typeof XLSX !== 'undefined' && window.jspdf && window.jspdf.jsPDF && typeof JSZip !== 'undefined'; }
+/** Prefix / suffix word lists for cleaning department names, taken from the two inputs. */
+function cleanOpts(){
+  return {
+    prefixes: $('prefixes').value.split(',').map(x => x.trim()).filter(Boolean),
+    suffixes: ['Angul', $('plant').value.trim()]
+  };
+}
+function currentCtx(){
+  const from = fromISO($('fromDate').value), to = fromISO($('toDate').value);
+  return { company:$('company').value.trim() || 'Jindal Steel Limited', plant:$('plant').value.trim() || 'Angul', from, to };
+}
+function chip(zone, n){ return `<span class="chip ${zone}${n ? '' : ' zero'}">${n}</span>`; }
+
+function updateDateWarning(){
+  const w = weekWarning(fromISO($('fromDate').value), fromISO($('toDate').value));
+  const box = $('dateWarn'); box.textContent = w; box.classList.toggle('hidden', !w);
+}
+
+/** (Re)group the rows into departments and redraw the table + summary. */
+function render(){
+  const base = groupDepartments(state.rows, cleanOpts());              // before manual merges
+  state.depts = applyMerges(base, state.merges);
+  const sugg = suggestMerges(state.depts);                              // still-unmerged look-alikes
+  const tot = { red:0, yellow:0, green:0, blue:0, gray:0 };
+  state.rows.forEach(r => tot[r.zone]++);
+  const f = fromISO($('fromDate').value), t = fromISO($('toDate').value);
+  $('summary').innerHTML =
+    `<div><b>${state.rows.length}</b><br><span class="note">employees</span></div>` +
+    `<div><b>${state.depts.length}</b><br><span class="note">departments</span></div>` +
+    `<div><b>${f && t ? esc(rangeShort(f, t)) : '—'}</b><br><span class="note">week</span></div>` +
+    `<div>${ZONES.map(z => `${esc(z.label)} ${chip(z.key, tot[z.key])}`).join(' &nbsp; ')}</div>` +
+    (state.fileName ? `<div class="note">${esc(state.fileName)}</div>` : '');
+
+  const keep = new Set([...document.querySelectorAll('.dsel:not(:checked)')].map(c => c.dataset.key));   // remember unticked boxes
+  $('deptBody').innerHTML = state.depts.map(d =>
+    `<tr><td><input type="checkbox" class="dsel" data-key="${esc(d.key)}" ${keep.has(d.key) ? '' : 'checked'}></td>` +
+    `<td>${esc(d.name)}</td>` + ZONES.map(z => `<td>${chip(z.key, d.counts[z.key])}</td>`).join('') +
+    `<td><b>${d.rows.length}</b></td><td><button class="btn sec sm dpdf" data-key="${esc(d.key)}" type="button">Download PDF</button></td></tr>`
+  ).join('');
+
+  // look-alike department names
+  $('sugCard').classList.toggle('hidden', !sugg.length && !state.merges.size);
+  $('sugList').innerHTML = sugg.map((g, i) =>
+      `<div class="row" style="align-items:center;margin:6px 0"><span style="flex:1"><b>${esc(g.fromName)}</b> &nbsp;→&nbsp; <b>${esc(g.toName)}</b></span><button class="btn sec sm msg" data-i="${i}" type="button">Merge</button></div>`).join('') +
+    (state.merges.size ? `<p class="note">${state.merges.size} merge(s) applied. <button class="btn sec sm" id="resetMerge" type="button">Undo all merges</button></p>` : '');
+  state.sugg = sugg;
+
+  // reconcile with the file's own "Total: .. Red: .." line
+  const rec = reconcile(state.rows, state.summary);
+  $('reconCard').classList.toggle('hidden', !rec.length);
+  $('reconList').innerHTML = rec.map(x => `<li class="${x.ok ? 'ok' : 'bad'}">${esc(x.text)}</li>`).join('') +
+    (rec.length ? `<li class="${state.depts.reduce((a, d) => a + d.rows.length, 0) === state.rows.length ? 'ok' : 'bad'}">Rows placed in department PDFs: ${state.depts.reduce((a, d) => a + d.rows.length, 0)} of ${state.rows.length}</li>` : '');
+
+  const hasW = state.warnings.length > 0;
+  $('warnCard').classList.toggle('hidden', !hasW);
+  $('warnSummary').textContent = `Warnings (${state.warnings.length} skipped)`;
+  $('warnList').innerHTML = state.warnings.map(w => `<li>Row ${w.row}: ${esc(w.reason)}</li>`).join('');
+  $('results').classList.remove('hidden');
+  updateDateWarning();
+}
+
+/** Take parsed data into the app. */
+function loadParsed(parsed, fileName){
+  state.rows = parsed.rows; state.warnings = parsed.warnings; state.fileName = fileName; state.loaded = true;
+  state.merges = new Map(); state.summary = parsed.summary || null;
+  if (parsed.range) { $('fromDate').value = toISO(parsed.range.start); $('toDate').value = toISO(parsed.range.end); }
+  else { $('fromDate').value = ''; $('toDate').value = ''; parsed.warnings.push({ row:'-', reason:'No readable week range in the Date column - please enter the dates above.' }); }
+  showError('');
+  render();
+}
+
+/** Read the uploaded file with SheetJS and hand the sheet (Array of Arrays) to parseSheet. */
+async function handleFile(file){
+  showError('');
+  if (!file) return;
+  if (!libsReady()) { showError('The PDF/Excel libraries could not be loaded (check your internet connection and reload).'); return; }
+  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { showError('Please choose a .xlsx, .xls or .csv file.'); return; }
+  $('fileName').textContent = 'Reading ' + file.name + ' …';
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type:'array' });                         // reads xlsx, xls and csv alike
+    // Read EVERY sheet that has the Employee/Departments header (not just the first) so no records are left behind.
+    const results = [], errors = [];
+    for (const name of wb.SheetNames) {
+      // header:1 => Array of Arrays (row by row); raw:true keeps numbers as numbers; defval:'' fills blanks
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, defval:'' });
+      try { const r = parseSheet(aoa); r.sheetName = name; results.push(r); } catch (e) { errors.push(`${name}: ${e.message}`); }
+    }
+    if (!results.length) throw new Error(errors[0] ? errors[0].replace(/^[^:]*: /, '') : 'No usable sheet found.');
+    const parsed = { rows:[], warnings:[], range:null, summary:null };
+    for (const r of results) {
+      parsed.rows.push(...r.rows);
+      parsed.warnings.push(...(results.length > 1 ? r.warnings.map(w => ({ row:`${r.sheetName}!${w.row}`, reason:w.reason })) : r.warnings));
+      if (!parsed.range) parsed.range = r.range;
+    }
+    if (results.length === 1) parsed.summary = results[0].summary;           // totals line only comparable for a single sheet
+    else parsed.warnings.push({ row:'-', reason:`Rows were read from ${results.length} sheets: ${results.map(r => r.sheetName).join(', ')}` });
+    $('fileName').textContent = file.name;
+    loadParsed(parsed, file.name);
+  } catch (e) {
+    $('fileName').textContent = '';
+    showError(e && e.message ? e.message : 'The file could not be read.');
+  }
+}
+
+function checkCtx(){
+  const c = currentCtx();
+  if (!c.from || !c.to) { showError('Please enter both week dates (From / To) before generating.'); return null; }
+  showError('');
+  return c;
+}
+
+async function downloadOne(key){
+  const ctx = checkCtx(); if (!ctx) return;
+  const d = state.depts.find(x => x.key === key); if (!d) return;
+  try {
+    const { doc } = makePdf(d, ctx);
+    await saveFile(`${safeName(d.name)}_Compliance_${rangeCompact(ctx.from, ctx.to)}.pdf`, doc.output('blob'));
+  } catch (e) { showError('Could not build the PDF: ' + e.message); }
+}
+
+async function downloadZip(){
+  const ctx = checkCtx(); if (!ctx) return;
+  const keys = new Set([...document.querySelectorAll('.dsel:checked')].map(c => c.dataset.key));
+  const chosen = state.depts.filter(d => keys.has(d.key));
+  if (!chosen.length) { showError('Select at least one department.'); return; }
+  const zip = new JSZip(), used = new Set();
+  $('zipBtn').disabled = true; $('barWrap').classList.remove('hidden'); $('barText').classList.remove('hidden');
+  try {
+    for (let i = 0; i < chosen.length; i++) {
+      $('barText').textContent = `Building ${chosen[i].name} (${i + 1}/${chosen.length}) …`;
+      $('bar').style.width = Math.round(i / chosen.length * 100) + '%';
+      await tick();
+      const { doc } = makePdf(chosen[i], ctx);
+      let fn = `${safeName(chosen[i].name)}_Compliance_${rangeCompact(ctx.from, ctx.to)}`, n = fn, k = 2;
+      while (used.has(n)) n = fn + '_' + k++;                            // Set guards against two departments sharing a file name
+      used.add(n);
+      zip.file(n + '.pdf', doc.output('arraybuffer'));
+    }
+    $('barText').textContent = 'Packing ZIP …'; $('bar').style.width = '95%'; await tick();
+    const blob = await zip.generateAsync({ type:'blob' });
+    $('bar').style.width = '100%';
+    await saveFile(`Compliance_Reports_${rangeCompact(ctx.from, ctx.to)}.zip`, blob);
+  } catch (e) {
+    showError('Could not build the ZIP: ' + e.message);
+  } finally {
+    $('zipBtn').disabled = false;
+    setTimeout(() => { $('barWrap').classList.add('hidden'); $('barText').classList.add('hidden'); $('bar').style.width = '0'; }, 1200);
+  }
+}
+
+/* ---------- sample data + self-test ---------- */
+const HEADER = ['S No','Date','Company','Location','Departments','Employee','Email Id','Reporting Manager','Phone','WBS','Job Card','Time Blocking','Zone','Compliance','ODIF Performance (A.Q/P.Q)'];
+const WEEK = '22-Nov-2026 - 28-Nov-2026';
+function sampleAOA(){
+  const r = (n, dept, name, phone, wbs, job, time, zone, comp) => [n, WEEK, 'JCIPL', 'Angul', dept, name, '', '', phone, wbs, job, time, zone, comp, ''];
+  const aoa = [
+    ['Total: 8','','Red: 1','','Yellow: 1','','Green: 3','','Blue: 1','','Gray: 1'],        // summary row above the header
+    HEADER,
+    r(1,'JCIPL_Finance & Accounts_Angul','Zoya Khan',9000000001,'0%','16.67%','0%','red','8%'),
+    r(2,'FINANCE & ACCOUNTS','Anil Verma',9000000002,'100%','83.33%','0%','yellow','70%'),
+    r(3,'JCIPL_Finance & Accounts_Angul','Bina Das',9000000003,'100%','100%','100%','green','99%'),
+    r(4,'JCIPL_Mechanical_Angul','Chetan Rao',9000000004,'100%','100%','60%','','88%'),     // Zone blank -> computed green
+    r(5,'JCIPL_Mechanical_Angul','Dev Patel',9000000005,'0%','0%','0%','blue','0%'),
+    r(6,'jcipl_angul','Admin JCIPL Angul',0,'0%','0%','0%','','0%'),                          // blank zone + phone 0 -> computed gray
+    r(7,'JCIPL_Mechanical_Angul','Esha Roy',9000000007,'100%','100%','100%','green','95%'),
+    r(8,'JCIPl_Mechanical_Angul','Farhan Ali',9000000008,'50%','33.33%','29.17%','','43%'),   // blank zone, 43% -> computed red
+    // contractor (Arka) employees written in different ways - must all land in ONE department
+    r(9,'ARKA_2400 TPD Oxygen Plant Project_Angul','Gita Nair',9000000009,'100%','100%','100%','green','94%'),
+    r(10,'2400 TPD Oxygen Plant Project','Hari Om',9000000010,'100%','100%','100%','green','89%'),
+    r(11,'2400 TPD Oxygen Plant Project (Arka)','Ishan Roy',9000000011,'0%','0%','0%','red','0%'),
+    r(12,'Arka - 2400 TPD Oxygen Plant Project','Jaya Sen',9000000012,'0%','0%','0%','blue','0%'),
+    ['13',WEEK,'ARKA','Angul','ARKA_Stores','','',  '',9000000013,'0%','0%','0%','red','0%','']   // nameless row must still appear
+  ];
+  aoa[0][0] = 'Total: 13'; aoa[0][2] = 'Red: 4'; aoa[0][4] = 'Yellow: 1'; aoa[0][6] = 'Green: 5'; aoa[0][8] = 'Blue: 2'; aoa[0][10] = 'Gray: 1';
+  return aoa;
+}
+
+function runSelfTest(){
+  const out = $('testOut'); out.innerHTML = '';
+  const add = (ok, msg) => { const li = document.createElement('li'); li.className = ok ? 'ok' : 'bad'; li.textContent = msg; out.appendChild(li); };
+  try {
+    const p = parseSheet(sampleAOA());
+    add(p.headerIdx === 1, 'Header row found below the summary row');
+    add(p.rows.length === 13, `All 13 rows parsed, none dropped (${p.rows.length})`);
+    add(p.range && fmtDate(p.range.start) === '22-Nov-2026' && fmtDate(p.range.end) === '28-Nov-2026', 'Week range read from the Date column');
+    const z = {}; p.rows.forEach(r => z[r.zone] = (z[r.zone] || 0) + 1);
+    add(ZONES.every(x => z[x.key] >= 1), 'All five zones present: ' + ZONES.map(x => x.key + '=' + (z[x.key] || 0)).join(', '));
+    const depts = groupDepartments(p.rows, { prefixes:['JCIPL','ARKA'], suffixes:['Angul'] });
+    add(depts.length === 5, `Messy spellings merged into ${depts.length} departments: ` + depts.map(d => d.name).join(' / '));
+    const ox = depts.find(d => d.key === normKey('2400 TPD Oxygen Plant Project'));
+    add(!!ox && ox.rows.length === 4, `Oxygen Plant (incl. 4 Arka spellings): ${ox ? ox.rows.length : 0} of 4 employees together`);
+    add(reconcile(p.rows, p.summary).every(x => x.ok), 'Counts match the file\'s own Total/Red/Yellow/Green/Blue/Gray line');
+    const sumZones = depts.reduce((a, d) => a + ZONES.reduce((b, x) => b + d.counts[x.key], 0), 0);
+    add(sumZones === p.rows.length, `Zone counts add up to total (${sumZones} = ${p.rows.length})`);
+    add(depts.every(d => buildDeptModel(d).sections.every(s => s.rows.every((r, i) => r.sno === i + 1))), 'S.No restarts at 1 in every zone');
+
+    if (!libsReady()) { add(false, 'PDF libraries not loaded - cannot test PDF output'); return; }
+    const ctx = { company:'Jindal Steel Limited', plant:'Angul', from:p.range.start, to:p.range.end };
+    // stress test: a 120-row department must run over several pages
+    const big = { key:'big', name:'Stress Test', counts:{ red:0, yellow:0, green:0, blue:0, gray:0 }, rows:[] };
+    for (let i = 0; i < 120; i++) { const zk = ZONES[i % 5].key; big.rows.push({ name:'Person ' + String(i).padStart(3,'0'), wbs:50, job:50, time:50, comp:60, zone:zk }); big.counts[zk]++; }
+    [...depts, big].forEach(d => {
+      const { doc, headerPages } = makePdf(d, ctx);
+      const pages = doc.getNumberOfPages();
+      add(pages >= 1 && headerPages === pages, `${d.name}: PDF built, ${pages} page(s), running header on all ${headerPages}`);
+    });
+    add(makePdf(big, ctx).doc.getNumberOfPages() > 1, 'Large department spills onto more than one page');
+  } catch (e) { add(false, 'Self-test crashed: ' + e.message); }
+}
+
+/* ---------- wiring ---------- */
+const drop = $('drop');
+$('chooseBtn').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', e => { handleFile(e.target.files[0]); e.target.value = ''; });
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
+document.addEventListener('dragover', e => e.preventDefault());       // stop the browser opening a dropped file by mistake
+document.addEventListener('drop', e => e.preventDefault());
+
+$('fromDate').addEventListener('input', () => { updateDateWarning(); if (state.loaded) render(); });
+$('toDate').addEventListener('input', () => { updateDateWarning(); if (state.loaded) render(); });
+$('plant').addEventListener('input', () => { if (state.loaded) render(); });
+$('prefixes').addEventListener('input', () => { if (state.loaded) render(); });
+document.addEventListener('click', e => {
+  const m = e.target.closest('.msg');
+  if (m && state.sugg && state.sugg[+m.dataset.i]) { const g = state.sugg[+m.dataset.i]; state.merges.set(g.from, g.to); render(); }
+  if (e.target.id === 'resetMerge') { state.merges = new Map(); render(); }
+});
+$('selAll').addEventListener('change', e => document.querySelectorAll('.dsel').forEach(c => c.checked = e.target.checked));
+$('zipBtn').addEventListener('click', downloadZip);
+$('deptBody').addEventListener('click', e => { const b = e.target.closest('.dpdf'); if (b) downloadOne(b.dataset.key); });
+$('testBtn').addEventListener('click', runSelfTest);
+$('sampleBtn').addEventListener('click', () => { try { loadParsed(parseSheet(sampleAOA()), 'sample data (built-in)'); $('fileName').textContent = 'sample data (built-in)'; } catch (e) { showError(e.message); } });
+
+// register the service worker so the app installs and works offline (only when served over https / localhost)
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
