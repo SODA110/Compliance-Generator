@@ -87,7 +87,6 @@
     <div class="row">
       <div class="field"><label for="company">Company line</label><input type="text" id="company" value="Jindal Steel Limited"></div>
       <div class="field"><label for="plant">Plant</label><input type="text" id="plant" value="Angul"></div>
-      <div class="field"><label for="prefixes">Company prefixes to remove from department names</label><input type="text" id="prefixes" value="JCIPL, ARKA"></div>
     </div>
     <div class="row" style="margin-top:12px">
       <div class="field"><label for="fromDate">Week from</label><input type="date" id="fromDate"></div>
@@ -163,7 +162,7 @@ const ZONES = [
   { key:'yellow', label:'Yellow', color:'#D4A017', tint:'#FDF6E0', title:n=>`YELLOW ZONE - 50% <= Compliance < 75% (${n})` },
   { key:'green',  label:'Green',  color:'#2E8B57', tint:'#E9F5EE', title:n=>`GREEN ZONE - Compliance >= 75% (${n})` },
   { key:'blue',   label:'Blue',   color:'#2F6DB5', tint:'#E8F0FA', title:n=>`BLUE ZONE - On Leave (${n})` },
-  { key:'gray',   label:'Gray',   color:'#7F8C8D', tint:'#F0F1F2', title:n=>`GRAY ZONE - Not Registered (${n})` }
+  { key:'gray',   label:'Gray',   color:'#7F8C8D', tint:'#F0F1F2', title:n=>`GRAY ZONE - Not Active (${n})` }
 ];
 
 // MONTHS: Array used for "Nov" -> 10 (indexOf) and for 10 -> "Nov" (index lookup).
@@ -594,7 +593,7 @@ function libsReady(){ return typeof XLSX !== 'undefined' && window.jspdf && wind
 /** Prefix / suffix word lists for cleaning department names, taken from the two inputs. */
 function cleanOpts(){
   return {
-    prefixes: $('prefixes').value.split(',').map(x => x.trim()).filter(Boolean),
+    prefixes: ['JCIPL', 'ARKA'],                                       // company prefixes always stripped from department names
     suffixes: ['Angul', $('plant').value.trim()]
   };
 }
@@ -815,7 +814,6 @@ document.addEventListener('drop', e => e.preventDefault());
 $('fromDate').addEventListener('input', () => { updateDateWarning(); if (state.loaded) render(); });
 $('toDate').addEventListener('input', () => { updateDateWarning(); if (state.loaded) render(); });
 $('plant').addEventListener('input', () => { if (state.loaded) render(); });
-$('prefixes').addEventListener('input', () => { if (state.loaded) render(); });
 document.addEventListener('click', e => {
   const m = e.target.closest('.msg');
   if (m && state.sugg && state.sugg[+m.dataset.i]) { const g = state.sugg[+m.dataset.i]; state.merges.set(g.from, g.to); render(); }
